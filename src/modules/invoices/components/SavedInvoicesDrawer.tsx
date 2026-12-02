@@ -1,19 +1,21 @@
 import React from 'react';
 import { useInvoices, useDeleteInvoice } from '../api/invoicesApi';
 import type { InvoiceData } from '../types';
-import { X, Trash2, FileText, ArrowRight, Loader2, Calendar } from 'lucide-react';
+import { X, Trash2, FileText, ArrowRight, Loader2, Calendar, Copy } from 'lucide-react';
 import { formatINR } from './InvoiceTemplate';
 
 interface SavedInvoicesDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   onSelect: (invoice: InvoiceData) => void;
+  onCopy: (invoice: InvoiceData) => void;
 }
 
 export const SavedInvoicesDrawer: React.FC<SavedInvoicesDrawerProps> = ({
   isOpen,
   onClose,
   onSelect,
+  onCopy,
 }) => {
   const { data: invoices, isLoading, error } = useInvoices();
   const deleteMutation = useDeleteInvoice();
@@ -107,15 +109,31 @@ export const SavedInvoicesDrawer: React.FC<SavedInvoicesDrawerProps> = ({
                   <span className="text-blue-600 dark:text-blue-400 font-medium group-hover:translate-x-0.5 transition-transform flex items-center gap-1">
                     Load into Editor <ArrowRight className="w-3 h-3" />
                   </span>
-                  {inv.id && (
+                  <div className="flex items-center gap-1.5">
                     <button
-                      onClick={(e) => handleDelete(e, inv.id!)}
-                      className="text-gray-400 hover:text-red-600 p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition"
-                      title="Delete invoice"
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onCopy(inv);
+                        onClose();
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md text-xs font-semibold text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800 transition cursor-pointer"
+                      title="Copy invoice values as a new unsaved invoice"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Copy className="w-3.5 h-3.5" />
+                      <span>Copy Invoice</span>
                     </button>
-                  )}
+                    {inv.id && (
+                      <button
+                        type="button"
+                        onClick={(e) => handleDelete(e, inv.id!)}
+                        className="text-gray-400 hover:text-red-600 p-1 rounded hover:bg-red-50 dark:hover:bg-red-950/40 transition cursor-pointer"
+                        title="Delete invoice"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
             ))

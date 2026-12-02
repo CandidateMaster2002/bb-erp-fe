@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import type { InvoiceData } from '../types';
 import { InvoiceTemplate } from '../components/InvoiceTemplate';
 import { InvoiceForm } from '../components/InvoiceForm';
@@ -18,6 +18,7 @@ import {
   Edit3,
   Loader2,
   Check,
+  X,
 } from 'lucide-react';
 
 const DEFAULT_INVOICE: InvoiceData = {
@@ -136,46 +137,117 @@ export default function InvoicesPage() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingDocx, setIsExportingDocx] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [pendingDownload, setPendingDownload] = useState<'pdf' | 'docx' | null>(null);
+  const [alsoSaveToDb, setAlsoSaveToDb] = useState(true);
+  const downloadMenuRef = useRef<HTMLDivElement>(null);
 
   const saveMutation = useSaveInvoice();
 
+  useEffect(() => {
+    if (!pendingDownload) return;
+
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        downloadMenuRef.current &&
+        !downloadMenuRef.current.contains(event.target as Node)
+      ) {
+        setPendingDownload(null);
+      }
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPendingDownload(null);
+      }
+    };
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [pendingDownload]);
+
   // Handle Save to DB
-  const handleSaveToDb = async () => {
+  const handleSaveToDb = async (): Promise<boolean> => {
     try {
       const saved = await saveMutation.mutateAsync(invoice);
       setInvoice((prev) => ({ ...prev, id: saved.id }));
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 2500);
+      return true;
     } catch (e) {
       console.error('Failed to save invoice', e);
-      alert('Error saving invoice. Please check the backend connection.');
+      return false;
     }
   };
 
-  // Handle PDF Export
-  const handleDownloadPdf = async () => {
-    try {
-      setIsExportingPdf(true);
-      await exportToPdf(invoice);
-    } catch (e) {
-      console.error('Failed to export PDF', e);
-      alert('PDF generation encountered an issue. You can also use the "Print" button to save as PDF.');
-    } finally {
-      setIsExportingPdf(false);
+  // Open download confirmation popover with "Also save in DB" ticked by default
+  const handleOpenDownloadMenu = (type: 'pdf' | 'docx') => {
+    if (pendingDownload === type) {
+      setPendingDownload(null);
+      return;
     }
+    setAlsoSaveToDb(true);
+    setPendingDownload(type);
   };
 
-  // Handle DOCX Export
-  const handleDownloadDocx = async () => {
+  // Shared download handler supporting optional DB save before exporting
+  const handleConfirmDownload = async (type: 'pdf' | 'docx') => {
+    if (alsoSaveToDb) {
+      const savedOk = await handleSaveToDb();
+      if (!savedOk) {
+        alert(
+          'Error saving invoice to database. Check your connection or untick "Also save in DB" to download without saving.'
+        );
+        return;
+      }
+    }
+
+    if (type === 'pdf') {
+      try {
+        setIsExportingPdf(true);
+        await exportToPdf(invoice);
+        setPendingDownload(null);
+      } catch (e) {
+        console.error('Failed to export PDF', e);
+        alert(
+          'PDF generation encountered an issue. You can also use the "Print" button to save as PDF.'
+        );
+      } finally {
+        setIsExportingPdf(false);
+      }
+      return;
+    }
+
     try {
       setIsExportingDocx(true);
       await exportToDocx(invoice);
+      setPendingDownload(null);
     } catch (e) {
       console.error('Failed to export DOCX', e);
       alert('Failed to generate DOCX file.');
     } finally {
       setIsExportingDocx(false);
     }
+  };
+
+  // Handle Copy Invoice (loads exact same values into editor as an unsaved invoice)
+  const handleCopyInvoice = (source: InvoiceData) => {
+    const { id: _id, createdAt: _createdAt, updatedAt: _updatedAt, ...rest } = source;
+    const clonedItems = (source.items || []).map((item) => ({ ...item }));
+    setInvoice({
+      ...rest,
+      id: undefined,
+      createdAt: undefined,
+      updatedAt: undefined,
+      reverseCharge: rest.reverseCharge || 'No',
+      billerStateCode: rest.billerStateCode || '08',
+      showSignature: rest.showSignature !== false,
+      signatureUrl: rest.signatureUrl || DEFAULT_SIGNATURE_DATA_URI,
+      items: clonedItems,
+    });
   };
 
   // Handle New Invoice
@@ -212,6 +284,74 @@ export default function InvoicesPage() {
     });
   };
 
+  const isDownloading = saveMutation.isPending || isExportingPdf || isExportingDocx;
+
+  const renderDownloadPopover = (type: 'pdf' | 'docx') => {
+    if (pendingDownload !== type) return null;
+    const isPdf = type === 'pdf';
+    return (
+      <div
+        className={`absolute top-full mt-2 z-50 w-60 rounded-xl bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 shadow-xl p-3 space-y-2.5 ${
+          isPdf ? 'right-0' : 'left-0 sm:left-auto sm:right-0'
+        }`}
+      >
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-bold text-gray-800 dark:text-gray-100">
+            {isPdf ? 'Download PDF' : 'Download Word (.docx)'}
+          </span>
+          <button
+            type="button"
+            onClick={() => setPendingDownload(null)}
+            className="text-gray-400 hover:text-gray-600 dark:hover:text-gray-200 p-0.5 rounded cursor-pointer"
+            title="Close"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        <label className="flex items-center gap-2 text-xs font-medium text-gray-700 dark:text-gray-200 cursor-pointer select-none py-1 px-1.5 rounded-lg hover:bg-gray-50 dark:hover:bg-zinc-800/80">
+          <input
+            type="checkbox"
+            checked={alsoSaveToDb}
+            onChange={(e) => setAlsoSaveToDb(e.target.checked)}
+            className="w-4 h-4 rounded border-gray-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+          />
+          <span>Also save in DB</span>
+        </label>
+
+        <div className="flex items-center justify-end gap-2 pt-1 border-t border-gray-100 dark:border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setPendingDownload(null)}
+            disabled={isDownloading}
+            className="px-2.5 py-1 text-xs font-medium text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-md transition cursor-pointer"
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={() => handleConfirmDownload(type)}
+            disabled={isDownloading}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 text-xs font-bold text-white rounded-md shadow-xs transition cursor-pointer ${
+              isPdf
+                ? 'bg-blue-600 hover:bg-blue-700'
+                : 'bg-indigo-600 hover:bg-indigo-700'
+            }`}
+          >
+            {isDownloading ? (
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            ) : isPdf ? (
+              <Download className="w-3.5 h-3.5" />
+            ) : (
+              <FileDown className="w-3.5 h-3.5" />
+            )}
+            <span>{isDownloading ? 'Working...' : 'Download'}</span>
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="h-full flex flex-col bg-gray-100 dark:bg-zinc-950 overflow-hidden">
       {/* Top Navbar */}
@@ -228,6 +368,15 @@ export default function InvoicesPage() {
               <span className="text-xs px-2 py-0.5 rounded-full font-mono font-bold bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">
                 {invoice.invoiceNumber || 'NEW'}
               </span>
+              {!invoice.id ? (
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                  Unsaved
+                </span>
+              ) : (
+                <span className="text-[10px] px-2 py-0.5 rounded-full font-semibold bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                  Saved
+                </span>
+              )}
             </div>
             <p className="text-xs text-gray-500 hidden sm:block">
               Side-by-side interactive invoice builder with instant PDF & Word export
@@ -282,7 +431,12 @@ export default function InvoicesPage() {
           </button>
 
           <button
-            onClick={handleSaveToDb}
+            onClick={async () => {
+              const ok = await handleSaveToDb();
+              if (!ok) {
+                alert('Error saving invoice. Please check the backend connection.');
+              }
+            }}
             disabled={saveMutation.isPending}
             className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg transition border shadow-xs cursor-pointer ${
               saveSuccess
@@ -301,33 +455,41 @@ export default function InvoicesPage() {
             <span>{saveSuccess ? 'Saved!' : 'Save DB'}</span>
           </button>
 
-          <button
-            onClick={handleDownloadDocx}
-            disabled={isExportingDocx}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 rounded-lg border border-indigo-200 dark:border-indigo-800 transition shadow-xs cursor-pointer"
-            title="Download editable Microsoft Word DOCX"
-          >
-            {isExportingDocx ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
-            ) : (
-              <FileDown className="w-3.5 h-3.5" />
-            )}
-            <span>Word (.docx)</span>
-          </button>
+          <div ref={downloadMenuRef} className="flex items-center gap-2">
+            <div className="relative">
+              <button
+                onClick={() => handleOpenDownloadMenu('docx')}
+                disabled={isExportingDocx}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-indigo-700 dark:text-indigo-300 bg-indigo-50 dark:bg-indigo-950/40 hover:bg-indigo-100 dark:hover:bg-indigo-900/40 rounded-lg border border-indigo-200 dark:border-indigo-800 transition shadow-xs cursor-pointer"
+                title="Download editable Microsoft Word DOCX"
+              >
+                {isExportingDocx ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600" />
+                ) : (
+                  <FileDown className="w-3.5 h-3.5" />
+                )}
+                <span>Word (.docx)</span>
+              </button>
+              {renderDownloadPopover('docx')}
+            </div>
 
-          <button
-            onClick={handleDownloadPdf}
-            disabled={isExportingPdf}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
-            title="Download high-resolution PDF invoice"
-          >
-            {isExportingPdf ? (
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <Download className="w-3.5 h-3.5" />
-            )}
-            <span>PDF</span>
-          </button>
+            <div className="relative">
+              <button
+                onClick={() => handleOpenDownloadMenu('pdf')}
+                disabled={isExportingPdf}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-lg shadow-sm transition cursor-pointer"
+                title="Download high-resolution PDF invoice"
+              >
+                {isExportingPdf ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Download className="w-3.5 h-3.5" />
+                )}
+                <span>PDF</span>
+              </button>
+              {renderDownloadPopover('pdf')}
+            </div>
+          </div>
 
           <button
             onClick={printInvoice}
@@ -383,6 +545,7 @@ export default function InvoicesPage() {
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
         onSelect={(loaded) => setInvoice(loaded)}
+        onCopy={handleCopyInvoice}
       />
     </div>
   );
