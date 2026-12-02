@@ -21,10 +21,19 @@ import {
   X,
 } from 'lucide-react';
 
+function getLocalDateString(offsetDays = 0): string {
+  const date = new Date();
+  date.setDate(date.getDate() + offsetDays);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
 const DEFAULT_INVOICE: InvoiceData = {
   invoiceNumber: 'INV-000602',
-  invoiceDate: '2026-11-23',
-  dueDate: '2026-11-23',
+  invoiceDate: getLocalDateString(0),
+  dueDate: getLocalDateString(1),
   terms: 'Due on Receipt',
   status: 'SAVED',
   reverseCharge: 'No',
@@ -124,12 +133,18 @@ export default function InvoicesPage() {
         return {
           ...DEFAULT_INVOICE,
           ...parsed,
+          invoiceDate: getLocalDateString(0),
+          dueDate: getLocalDateString(1),
         };
       } catch (e) {
         console.error('Failed to parse invoice defaults', e);
       }
     }
-    return DEFAULT_INVOICE;
+    return {
+      ...DEFAULT_INVOICE,
+      invoiceDate: getLocalDateString(0),
+      dueDate: getLocalDateString(1),
+    };
   });
 
   const [activeTab, setActiveTab] = useState<'editor' | 'preview'>('editor');
@@ -257,8 +272,8 @@ export default function InvoicesPage() {
       ...DEFAULT_INVOICE,
       id: undefined,
       invoiceNumber: nextNum,
-      invoiceDate: new Date().toISOString().split('T')[0],
-      dueDate: new Date(Date.now() + 15 * 86400000).toISOString().split('T')[0],
+      invoiceDate: getLocalDateString(0),
+      dueDate: getLocalDateString(1),
       clientCompany: '',
       clientName: '',
       clientAddress: '',
