@@ -130,6 +130,57 @@ export const useAddLead = () => {
   });
 };
 
+export interface AiEnrichLeadPayload {
+  linkedinUrl?: string;
+  phone?: string;
+  nameHint?: string;
+  profileText?: string;
+  recordType?: string;
+  tagNames?: string[];
+  saveImmediately?: boolean;
+}
+
+export interface AiEnrichLeadResult {
+  extracted: {
+    name?: string;
+    phone?: string;
+    personalEmail?: string;
+    notes?: string;
+    priority?: string;
+    jobTitle?: string;
+    company?: string;
+    linkedinUrl?: string;
+    city?: string;
+    state?: string;
+    country?: string;
+    location?: string;
+    headline?: string;
+    summary?: string;
+    tagNames?: string[];
+  };
+  sourceMethod: 'PROFILE_TEXT_AI' | 'APIFY_PLUS_AI' | 'GEMINI_SEARCH_GROUNDING' | string;
+  savedLead?: Lead;
+  duplicateLeadId?: number;
+  message?: string;
+}
+
+export const useAiEnrichLead = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (payload: AiEnrichLeadPayload) => {
+      const { data } = await api.post('/leads/ai-enrich', payload);
+      return data as AiEnrichLeadResult;
+    },
+    onSuccess: (data) => {
+      if (data?.savedLead) {
+        queryClient.invalidateQueries({ queryKey: leadsKeys.lists() });
+        queryClient.invalidateQueries({ queryKey: leadsKeys.today() });
+        queryClient.invalidateQueries({ queryKey: leadsKeys.tags() });
+      }
+    },
+  });
+};
+
 export const useUpdateFollowUpStatus = () => {
   const queryClient = useQueryClient();
   return useMutation({
