@@ -13,11 +13,17 @@ import { CompanySelector } from './CompanySelector';
 
 interface InvoiceFormProps {
   invoice: InvoiceData;
+  lastInvoiceNumber?: string;
   onChange: (updated: InvoiceData) => void;
   onReset: () => void;
 }
 
-export const InvoiceForm: React.FC<InvoiceFormProps> = ({ invoice, onChange, onReset }) => {
+export const InvoiceForm: React.FC<InvoiceFormProps> = ({
+  invoice,
+  lastInvoiceNumber,
+  onChange,
+  onReset,
+}) => {
   const { data: savedCompanies } = useSavedInvoiceCompanies();
 
   // Helper to recompute financial calculations
@@ -246,6 +252,14 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ invoice, onChange, onR
               className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 focus:ring-1 focus:ring-blue-500 font-mono font-semibold"
               placeholder="INV-000602"
             />
+            {lastInvoiceNumber && (
+              <p
+                className="mt-1 text-[10px] text-gray-500 dark:text-gray-400 font-mono truncate"
+                title={`Last saved invoice: ${lastInvoiceNumber}`}
+              >
+                Last: <span className="font-semibold text-gray-700 dark:text-gray-300">{lastInvoiceNumber}</span>
+              </p>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 dark:text-gray-400 mb-1">

@@ -5,7 +5,7 @@ import { InvoiceForm } from '../components/InvoiceForm';
 import { SavedInvoicesDrawer } from '../components/SavedInvoicesDrawer';
 import { exportToPdf, printInvoice } from '../utils/exportPdf';
 import { exportToDocx } from '../utils/exportDocx';
-import { useSaveInvoice } from '../api/invoicesApi';
+import { useSaveInvoice, useInvoices } from '../api/invoicesApi';
 import { DEFAULT_SIGNATURE_DATA_URI } from '../assets/signatureDataUri';
 import {
   Download,
@@ -28,6 +28,17 @@ function getLocalDateString(offsetDays = 0): string {
   const month = String(date.getMonth() + 1).padStart(2, '0');
   const day = String(date.getDate()).padStart(2, '0');
   return `${year}-${month}-${day}`;
+}
+
+function incrementInvoiceNumber(lastNumber?: string): string {
+  if (!lastNumber || !lastNumber.trim()) return 'INV-000001';
+  const trimmed = lastNumber.trim();
+  const match = trimmed.match(/^(.*?)(\d+)$/);
+  if (!match) return `${trimmed}-1`;
+  const prefix = match[1];
+  const digits = match[2];
+  const nextVal = String(Number(digits) + 1).padStart(digits.length, '0');
+  return `${prefix}${nextVal}`;
 }
 
 const DEFAULT_INVOICE: InvoiceData = {
@@ -157,6 +168,25 @@ export default function InvoicesPage() {
   const downloadMenuRef = useRef<HTMLDivElement>(null);
 
   const saveMutation = useSaveInvoice();
+  const { data: savedInvoices } = useInvoices();
+  const lastInvoiceNumber = savedInvoices?.[0]?.invoiceNumber;
+  const hasUserEditedNumberRef = useRef(false);
+  const hasAppliedInitialNumberRef = useRef(false);
+
+  useEffect(() => {
+    if (
+      !hasAppliedInitialNumberRef.current &&
+      lastInvoiceNumber &&
+      !invoice.id &&
+      !hasUserEditedNumberRef.current
+    ) {
+      hasAppliedInitialNumberRef.current = true;
+      const nextNumber = incrementInvoiceNumber(lastInvoiceNumber);
+      setInvoice((prev) =>
+        !prev.id ? { ...prev, invoiceNumber: nextNumber } : prev
+      );
+    }
+  }, [lastInvoiceNumber, invoice.id]);
 
   useEffect(() => {
     if (!pendingDownload) return;
@@ -267,7 +297,8 @@ export default function InvoicesPage() {
 
   // Handle New Invoice
   const handleNewInvoice = () => {
-    const nextNum = 'INV-' + String(Math.floor(100000 + Math.random() * 900000));
+    hasUserEditedNumberRef.current = false;
+    const nextNum = incrementInvoiceNumber(lastInvoiceNumber);
     setInvoice({
       ...DEFAULT_INVOICE,
       id: undefined,
@@ -526,7 +557,13 @@ export default function InvoicesPage() {
         >
           <InvoiceForm
             invoice={invoice}
-            onChange={(updated) => setInvoice(updated)}
+            lastInvoiceNumber={lastInvoiceNumber}
+            onChange={(updated) => {
+              if (updated.invoiceNumber !== invoice.invoiceNumber) {
+                hasUserEditedNumberRef.current = true;
+              }
+              setInvoice(updated);
+            }}
             onReset={handleNewInvoice}
           />
         </section>
