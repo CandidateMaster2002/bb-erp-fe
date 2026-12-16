@@ -538,7 +538,7 @@ export default function InvoicesPage() {
           </div>
 
           <button
-            onClick={printInvoice}
+            onClick={() => printInvoice(invoice)}
             className="p-1.5 text-gray-500 hover:text-gray-800 dark:text-gray-400 dark:hover:text-gray-200 hover:bg-gray-100 dark:hover:bg-zinc-800 rounded-lg transition"
             title="Print or Save via Browser (Vector PDF)"
           >

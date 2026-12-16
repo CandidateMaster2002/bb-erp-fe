@@ -1,5 +1,6 @@
 import html2pdf from 'html2pdf.js';
 import type { InvoiceData } from '../types';
+import { buildInvoiceFilename } from './invoiceFilename';
 
 export async function exportToPdf(invoice: InvoiceData, elementId = 'invoice-printable-template'): Promise<void> {
   const element = document.getElementById(elementId);
@@ -7,7 +8,7 @@ export async function exportToPdf(invoice: InvoiceData, elementId = 'invoice-pri
     throw new Error('Invoice element not found');
   }
 
-  const filename = `${invoice.invoiceNumber || 'Invoice'}.pdf`;
+  const filename = `${buildInvoiceFilename(invoice)}.pdf`;
 
   const opt = {
     margin: 0,
@@ -31,6 +32,13 @@ export async function exportToPdf(invoice: InvoiceData, elementId = 'invoice-pri
   await (html2pdf() as any).set(opt).from(element).save();
 }
 
-export function printInvoice(): void {
+export function printInvoice(invoice?: InvoiceData): void {
+  if (!invoice) {
+    window.print();
+    return;
+  }
+  const prevTitle = document.title;
+  document.title = buildInvoiceFilename(invoice);
   window.print();
+  document.title = prevTitle;
 }

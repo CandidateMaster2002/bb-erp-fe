@@ -14,6 +14,7 @@ import {
 import type { InvoiceData } from '../types';
 import { formatINR } from '../components/InvoiceTemplate';
 import { sanitizeBusinessName } from './gstUtils';
+import { buildInvoiceFilename } from './invoiceFilename';
 import { DEFAULT_SIGNATURE_DATA_URI } from '../assets/signatureDataUri';
 
 export async function exportToDocx(invoice: InvoiceData): Promise<void> {
@@ -532,7 +533,7 @@ export async function exportToDocx(invoice: InvoiceData): Promise<void> {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = `${invoice.invoiceNumber || 'Invoice'}.docx`;
+  link.download = `${buildInvoiceFilename(invoice)}.docx`;
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
