@@ -1,5 +1,5 @@
 import React from 'react';
-import type { InvoiceData, InvoiceItem } from '../types';
+import type { InvoiceData, InvoiceItem, SavedInvoiceCompany } from '../types';
 import { Plus, Trash2, BookmarkCheck, RotateCcw, Building2, MapPin } from 'lucide-react';
 import { numberToIndianRupees } from '../utils/numberToWords';
 import {
@@ -8,6 +8,8 @@ import {
   sanitizeBusinessName,
 } from '../utils/gstUtils';
 import { DEFAULT_SIGNATURE_DATA_URI } from '../assets/signatureDataUri';
+import { useSavedInvoiceCompanies } from '../api/invoicesApi';
+import { CompanySelector } from './CompanySelector';
 
 interface InvoiceFormProps {
   invoice: InvoiceData;
@@ -16,6 +18,8 @@ interface InvoiceFormProps {
 }
 
 export const InvoiceForm: React.FC<InvoiceFormProps> = ({ invoice, onChange, onReset }) => {
+  const { data: savedCompanies } = useSavedInvoiceCompanies();
+
   // Helper to recompute financial calculations
   const recalculate = (partial: Partial<InvoiceData>) => {
     const updated = { ...invoice, ...partial };
@@ -103,6 +107,69 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ invoice, onChange, onR
     const autoTaxType = determineTaxType(invoice.billerStateCode || '08', pos);
     recalculate({
       placeOfSupply: pos,
+      taxType: autoTaxType,
+    });
+  };
+
+  // Auto-fill Seller + Bank details from saved seller company
+  const handleSelectSellerCompany = (seller: SavedInvoiceCompany) => {
+    const gstin = (seller.gstin || '').toUpperCase();
+    const detectedState = getStateFromGstin(gstin);
+    const nextStateCode = seller.stateCode || detectedState?.code || invoice.billerStateCode || '08';
+    const nextState = seller.state || detectedState?.name || '';
+    const autoTaxType = determineTaxType(
+      nextStateCode,
+      invoice.placeOfSupply || invoice.clientGstin || invoice.clientState || ''
+    );
+
+    recalculate({
+      billerCompany: seller.companyName || seller.contactName || '',
+      billerName: seller.companyName || seller.contactName || '',
+      billerAddress: seller.address || '',
+      billerCity: seller.city || '',
+      billerState: nextState,
+      billerPincode: seller.pincode || '',
+      billerCountry: seller.country || 'India',
+      billerGstin: gstin,
+      billerStateCode: nextStateCode,
+      billerPhone: seller.phone || '',
+      billerEmail: seller.email || '',
+      accountHolderName: seller.accountHolderName || seller.companyName || '',
+      bankName: seller.bankName || '',
+      accountNumber: seller.accountNumber || '',
+      ifscCode: (seller.ifscCode || '').toUpperCase(),
+      upiId: seller.upiId || '',
+      taxType: autoTaxType,
+    });
+  };
+
+  // Auto-fill Client details from saved client company
+  const handleSelectClientCompany = (client: SavedInvoiceCompany) => {
+    const gstin = (client.gstin || '').toUpperCase();
+    const detectedState = getStateFromGstin(gstin);
+    const nextState = client.state || detectedState?.name || '';
+    const nextStateCode = client.stateCode || detectedState?.code || '';
+    const nextPos =
+      client.placeOfSupply ||
+      (detectedState ? `${detectedState.name} (${detectedState.code})` : nextState);
+    const autoTaxType = determineTaxType(
+      invoice.billerStateCode || '08',
+      nextPos || gstin || nextState
+    );
+
+    recalculate({
+      clientCompany: client.companyName || '',
+      clientName: client.contactName || '',
+      clientGstin: gstin,
+      clientAddress: client.address || '',
+      clientCity: client.city || '',
+      clientState: nextState,
+      clientStateCode: nextStateCode,
+      clientPincode: client.pincode || '',
+      clientCountry: client.country || 'India',
+      placeOfSupply: nextPos,
+      clientPhone: client.phone || '',
+      clientEmail: client.email || '',
       taxType: autoTaxType,
     });
   };
@@ -261,6 +328,13 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ invoice, onChange, onR
           </span>
         </div>
 
+        <CompanySelector
+          label="Quick Fill: Saved Raising / Seller Company"
+          companies={savedCompanies?.sellers || []}
+          onSelect={handleSelectSellerCompany}
+          placeholder="Filter seller by name or GSTIN..."
+        />
+
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2">
             <label className="block text-xs font-semibold text-gray-700 dark:text-gray-300 mb-1">
@@ -365,6 +439,13 @@ export const InvoiceForm: React.FC<InvoiceFormProps> = ({ invoice, onChange, onR
           </h4>
           <span className="text-[11px] text-gray-400 italic">Recipient GST info</span>
         </div>
+
+        <CompanySelector
+          label="Quick Fill: Saved Client Company"
+          companies={savedCompanies?.clients || []}
+          onSelect={handleSelectClientCompany}
+          placeholder="Filter client by name or GSTIN..."
+        />
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div className="sm:col-span-2">

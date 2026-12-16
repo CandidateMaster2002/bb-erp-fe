@@ -1,6 +1,16 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../../../shared/api/client';
-import type { InvoiceData } from '../types';
+import type { InvoiceData, SavedInvoiceCompaniesResponse } from '../types';
+
+export function useSavedInvoiceCompanies() {
+  return useQuery<SavedInvoiceCompaniesResponse>({
+    queryKey: ['invoices', 'companies'],
+    queryFn: async () => {
+      const response = await api.get('/invoices/companies');
+      return response.data || { sellers: [], clients: [] };
+    },
+  });
+}
 
 export function useInvoices() {
   return useQuery<InvoiceData[]>({
@@ -65,6 +75,7 @@ export function useSaveInvoice() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['invoices', 'companies'] });
     },
   });
 }
@@ -78,6 +89,7 @@ export function useDeleteInvoice() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['invoices', 'companies'] });
     },
   });
 }

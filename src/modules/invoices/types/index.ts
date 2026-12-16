@@ -72,6 +72,33 @@ export interface InvoiceData {
   updatedAt?: string;
 }
 
+export interface SavedInvoiceCompany {
+  id: number;
+  role: 'SELLER' | 'CLIENT' | string;
+  companyName?: string;
+  contactName?: string;
+  gstin?: string;
+  address?: string;
+  city?: string;
+  state?: string;
+  stateCode?: string;
+  pincode?: string;
+  country?: string;
+  placeOfSupply?: string;
+  phone?: string;
+  email?: string;
+  accountHolderName?: string;
+  bankName?: string;
+  accountNumber?: string;
+  ifscCode?: string;
+  upiId?: string;
+}
+
+export interface SavedInvoiceCompaniesResponse {
+  sellers: SavedInvoiceCompany[];
+  clients: SavedInvoiceCompany[];
+}
+
 export interface SavedInvoiceListItem {
   id: number;
   invoiceNumber: string;
