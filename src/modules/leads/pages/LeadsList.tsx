@@ -10,7 +10,23 @@ import QuickUpdateModal from '../components/QuickUpdateModal';
 import ScheduleFollowUpModal from '../components/ScheduleFollowUpModal';
 import EditLeadDetailsModal from '../components/EditLeadDetailsModal';
 import BulkActionsBar from '../components/BulkActionsBar';
+import { CategoryMultiSelect } from '../components/CategoryMultiSelect';
 import type { Lead, CategoryGroup } from '../types';
+
+const normalizeCategoryMap = (raw: unknown): Record<string, string[]> => {
+  if (!raw || typeof raw !== 'object') return {};
+  const result: Record<string, string[]> = {};
+  Object.entries(raw as Record<string, unknown>).forEach(([key, val]) => {
+    if (Array.isArray(val)) {
+      const cleaned = val.map((v) => String(v).trim()).filter(Boolean);
+      if (cleaned.length > 0) result[key] = cleaned;
+    } else if (typeof val === 'string' && val.trim()) {
+      const cleaned = val.split(',').map((v) => v.trim()).filter(Boolean);
+      if (cleaned.length > 0) result[key] = cleaned;
+    }
+  });
+  return result;
+};
 
 const LinkedinIcon = ({ className }: { className?: string }) => (
   <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>
@@ -48,10 +64,10 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       }
     }
 
-    const urlCatMap: Record<string, string> = {};
+    const urlCatMap: Record<string, string[]> = {};
     searchParams.forEach((val, key) => {
-      if (key.startsWith('cat_')) {
-        urlCatMap[key.replace('cat_', '')] = val;
+      if (key.startsWith('cat_') && val.trim()) {
+        urlCatMap[key.replace('cat_', '')] = val.split(',').map((v) => v.trim()).filter(Boolean);
       }
     });
 
@@ -85,7 +101,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
   const [mobileFilter, setMobileFilter] = useState<'all' | 'has_mobile' | 'no_mobile'>(initialFilters.mobile);
   const [mobileUpdatedToday, setMobileUpdatedToday] = useState<boolean>(initialFilters.mobileUpdatedToday);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>(initialFilters.tagIds);
-  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Record<string, string>>(initialFilters.categories);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<Record<string, string[]>>(initialFilters.categories);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [saveViewName, setSaveViewName] = useState('');
@@ -281,10 +297,10 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
     if (mobileUpdatedToday) currentFilters.mobileUpdatedToday = true;
   }
   
-  // Pass all selected category values. The backend expects ?categoryId=1&categoryId=4
-  const categoryIdsParam = Object.values(selectedCategoryIds).filter(Boolean);
+  // Pass all selected category values (OR within group, AND across groups on backend)
+  const categoryIdsParam = Object.values(selectedCategoryIds).flat().filter(Boolean);
   if (categoryIdsParam.length > 0) {
-    currentFilters.categoryId = categoryIdsParam;
+    currentFilters.categoryIds = categoryIdsParam.join(',');
   }
   
   // Tag filter param: Single tag ?tagId=1, Multiple tags ?tagIds=1,2
@@ -364,8 +380,8 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       if (mobileUpdatedToday) params.set('mobileUpdatedToday', 'true');
     }
     if (selectedTagIds.length > 0) params.set('tagIds', selectedTagIds.join(','));
-    Object.entries(selectedCategoryIds).forEach(([grpId, valId]) => {
-      if (valId) params.set(`cat_${grpId}`, valId);
+    Object.entries(selectedCategoryIds).forEach(([grpId, vals]) => {
+      if (vals && vals.length > 0) params.set(`cat_${grpId}`, vals.join(','));
     });
     if (activeFilterId) params.set('viewId', activeFilterId);
     if (viewMode === 'bulk-mark') params.set('view', 'bulk-mark');
@@ -397,8 +413,8 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       if (mobileUpdatedToday) params.set('mobileUpdatedToday', 'true');
     }
     if (selectedTagIds.length > 0) params.set('tagIds', selectedTagIds.join(','));
-    Object.entries(selectedCategoryIds).forEach(([grpId, valId]) => {
-      if (valId) params.set(`cat_${grpId}`, valId);
+    Object.entries(selectedCategoryIds).forEach(([grpId, vals]) => {
+      if (vals && vals.length > 0) params.set(`cat_${grpId}`, vals.join(','));
     });
     if (activeFilterId) params.set('viewId', activeFilterId);
     if (viewMode === 'bulk-mark') params.set('view', 'bulk-mark');
@@ -431,7 +447,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
         else if (matched.filters.hasMobileNo === false) setMobileFilter('no_mobile');
         else setMobileFilter('all');
         if (Array.isArray(matched.filters.tagIds)) setSelectedTagIds(matched.filters.tagIds);
-        if (matched.filters.categoryIds) setSelectedCategoryIds(matched.filters.categoryIds);
+        if (matched.filters.categoryIds) setSelectedCategoryIds(normalizeCategoryMap(matched.filters.categoryIds));
         setActiveFilterId(String(viewId));
         return;
       }
@@ -508,16 +524,18 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       else setMobileFilter('all');
       setMobileUpdatedToday(Boolean(f.mobileUpdatedToday));
       setSelectedTagIds(Array.isArray(f.tagIds) ? f.tagIds : []);
-      setSelectedCategoryIds(f.categoryIds || {});
+      setSelectedCategoryIds(normalizeCategoryMap(f.categoryIds));
     }
   };
+
+  const hasSelectedCategories = Object.values(selectedCategoryIds).some((arr) => arr.length > 0);
 
   const isAnyFilterActive = Boolean(
     searchTerm.trim() ||
     mobileFilter !== 'all' ||
     mobileUpdatedToday ||
     selectedTagIds.length > 0 ||
-    Object.values(selectedCategoryIds).some(Boolean) ||
+    hasSelectedCategories ||
     activeFilterId
   );
 
@@ -1596,17 +1614,15 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
         {Array.isArray(categories) && categories
           .filter(group => !group.name.toLowerCase().includes('campaign'))
           .map(group => (
-          <select
+          <CategoryMultiSelect
             key={group.id}
-            value={selectedCategoryIds[group.id] || ''}
-            onChange={(e) => setSelectedCategoryIds(prev => ({ ...prev, [group.id]: e.target.value }))}
-            className="text-sm p-1.5 border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 rounded-md dark:text-gray-200 focus:outline-none focus:ring-1 focus:ring-blue-500"
-          >
-            <option value="">{group.name} (All)</option>
-            {group.values?.map(val => (
-              <option key={val.id} value={val.id}>{val.name}</option>
-            ))}
-          </select>
+            groupName={group.name}
+            options={group.values || []}
+            selectedValues={selectedCategoryIds[group.id] || []}
+            onChange={(nextValues) =>
+              setSelectedCategoryIds(prev => ({ ...prev, [group.id]: nextValues }))
+            }
+          />
         ))}
       </div>
 
@@ -1620,7 +1636,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                 <> of <strong className="text-gray-900 dark:text-gray-100">{data.totalElements}</strong></>
               )} {title.toLowerCase()}
             </span>
-            {(Boolean(debouncedSearch) || mobileFilter !== 'all' || selectedTagIds.length > 0 || Object.values(selectedCategoryIds).some(Boolean)) && (
+            {(Boolean(debouncedSearch) || mobileFilter !== 'all' || selectedTagIds.length > 0 || hasSelectedCategories) && (
               <span className="text-blue-600 dark:text-blue-400 font-medium">
                 (filtered)
               </span>
@@ -2011,12 +2027,12 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                       {selectedTagIds.length} tag(s)
                     </span>
                   )}
-                  {Object.values(selectedCategoryIds).some(Boolean) && (
+                  {hasSelectedCategories && (
                     <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[11px]">
                       Categories applied
                     </span>
                   )}
-                  {!searchTerm && mobileFilter === 'all' && selectedTagIds.length === 0 && !Object.values(selectedCategoryIds).some(Boolean) && (
+                  {!searchTerm && mobileFilter === 'all' && selectedTagIds.length === 0 && !hasSelectedCategories && (
                     <span className="text-gray-400 italic">All {title.toLowerCase()} (unfiltered)</span>
                   )}
                 </div>
