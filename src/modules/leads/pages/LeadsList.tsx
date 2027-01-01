@@ -905,6 +905,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                     <div className="flex items-center gap-1.5">
                       <Link
                         to={`/${routePath}/${lead.id}`}
+                        title={lead.fullName}
                         className="font-semibold text-gray-900 dark:text-gray-100 hover:text-blue-600 dark:hover:text-blue-400 truncate max-w-[200px]"
                       >
                         {lead.fullName}
@@ -924,11 +925,26 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                       )}
                       {isPending && <Loader2 className="w-3.5 h-3.5 text-blue-500 animate-spin shrink-0" />}
                     </div>
-                    {(lead.company || lead.jobTitle) && (
-                      <div className="text-xs text-gray-500 dark:text-gray-400 truncate max-w-[220px] mt-0.5">
-                        {lead.jobTitle && lead.company ? `${lead.jobTitle} • ${lead.company}` : lead.company || lead.jobTitle}
-                      </div>
-                    )}
+                    {(lead.company || lead.jobTitle) && (() => {
+                      const fullRoleCompany =
+                        lead.jobTitle && lead.company
+                          ? `${lead.jobTitle} • ${lead.company}`
+                          : lead.company || lead.jobTitle || '';
+                      return (
+                        <div className="relative group/role mt-0.5 max-w-[220px]">
+                          <div
+                            title={fullRoleCompany}
+                            className="text-xs text-gray-500 dark:text-gray-400 truncate cursor-default"
+                          >
+                            {fullRoleCompany}
+                          </div>
+                          <div className="hidden group-hover/role:block absolute left-0 bottom-full mb-1.5 z-50 w-max max-w-xs sm:max-w-sm whitespace-normal break-words rounded-lg bg-gray-900 dark:bg-zinc-800 text-white text-xs px-2.5 py-1.5 shadow-xl border border-gray-700 pointer-events-none">
+                            {lead.jobTitle && <div className="font-semibold text-gray-100">{lead.jobTitle}</div>}
+                            {lead.company && <div className="text-gray-300">{lead.company}</div>}
+                          </div>
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   {/* Mobile No Column */}
