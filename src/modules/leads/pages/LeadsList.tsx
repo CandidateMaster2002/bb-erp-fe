@@ -64,10 +64,19 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       }
     }
 
+    let urlExcludedTagIds: number[] = [];
+    const xtIds = searchParams.get('xtagIds');
+    if (xtIds) {
+      urlExcludedTagIds = xtIds.split(',').map(s => Number(s.trim())).filter(n => !isNaN(n) && n > 0);
+    }
+
     const urlCatMap: Record<string, string[]> = {};
+    const urlExcludedCatMap: Record<string, string[]> = {};
     searchParams.forEach((val, key) => {
       if (key.startsWith('cat_') && val.trim()) {
         urlCatMap[key.replace('cat_', '')] = val.split(',').map((v) => v.trim()).filter(Boolean);
+      } else if (key.startsWith('xcat_') && val.trim()) {
+        urlExcludedCatMap[key.replace('xcat_', '')] = val.split(',').map((v) => v.trim()).filter(Boolean);
       }
     });
 
@@ -88,7 +97,9 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       mobile: urlMobile,
       mobileUpdatedToday: urlMobileUpdatedToday,
       tagIds: urlTagIds,
+      excludedTagIds: urlExcludedTagIds,
       categories: urlCatMap,
+      excludedCategories: urlExcludedCatMap,
       viewMode: urlViewMode,
     };
   };
@@ -101,7 +112,9 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
   const [mobileFilter, setMobileFilter] = useState<'all' | 'has_mobile' | 'no_mobile'>(initialFilters.mobile);
   const [mobileUpdatedToday, setMobileUpdatedToday] = useState<boolean>(initialFilters.mobileUpdatedToday);
   const [selectedTagIds, setSelectedTagIds] = useState<number[]>(initialFilters.tagIds);
+  const [excludedTagIds, setExcludedTagIds] = useState<number[]>(initialFilters.excludedTagIds);
   const [selectedCategoryIds, setSelectedCategoryIds] = useState<Record<string, string[]>>(initialFilters.categories);
+  const [excludedCategoryIds, setExcludedCategoryIds] = useState<Record<string, string[]>>(initialFilters.excludedCategories);
   const [copiedLink, setCopiedLink] = useState(false);
   const [isSaveModalOpen, setIsSaveModalOpen] = useState(false);
   const [saveViewName, setSaveViewName] = useState('');
@@ -260,13 +273,28 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
   const { data: availableTags } = useTags();
 
   const toggleTag = (tagId: number) => {
-    setSelectedTagIds(prev => 
-      prev.includes(tagId) ? prev.filter(id => id !== tagId) : [...prev, tagId]
-    );
+    setSelectedTagIds(prev => {
+      if (prev.includes(tagId)) {
+        return prev.filter(id => id !== tagId);
+      }
+      setExcludedTagIds(exPrev => exPrev.filter(id => id !== tagId));
+      return [...prev, tagId];
+    });
+  };
+
+  const toggleExcludeTag = (tagId: number) => {
+    setExcludedTagIds(prev => {
+      if (prev.includes(tagId)) {
+        return prev.filter(id => id !== tagId);
+      }
+      setSelectedTagIds(inPrev => inPrev.filter(id => id !== tagId));
+      return [...prev, tagId];
+    });
   };
 
   const clearAllTags = () => {
     setSelectedTagIds([]);
+    setExcludedTagIds([]);
   };
 
   const filteredAvailableTags = (availableTags || []).filter(t => 
@@ -302,12 +330,18 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
   if (categoryIdsParam.length > 0) {
     currentFilters.categoryIds = categoryIdsParam.join(',');
   }
+
+  const excludedCategoryIdsList = Object.values(excludedCategoryIds).flat().filter(Boolean);
   
   // Tag filter param: Single tag ?tagId=1, Multiple tags ?tagIds=1,2
   if (selectedTagIds.length === 1) {
     currentFilters.tagId = selectedTagIds[0];
   } else if (selectedTagIds.length > 1) {
     currentFilters.tagIds = selectedTagIds.join(',');
+  }
+
+  if (excludedTagIds.length > 0) {
+    currentFilters.excludeTagIds = excludedTagIds.join(',');
   }
 
   if (activeFilterId) currentFilters.filterId = activeFilterId;
@@ -325,12 +359,20 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
     }
   }
 
+  const combinedExcludeCatIds = [...excludedCategoryIdsList];
   if (hideDeadLeads && deadCategoryId && !categoryIdsParam.includes(deadCategoryId)) {
     // Only exclude if it's not being explicitly searched for
     const searchLower = debouncedSearch.toLowerCase();
     if (!searchLower.includes('dead')) {
       currentFilters.excludeCategoryId = deadCategoryId;
+      if (!combinedExcludeCatIds.includes(deadCategoryId)) {
+        combinedExcludeCatIds.push(deadCategoryId);
+      }
     }
+  }
+
+  if (combinedExcludeCatIds.length > 0) {
+    currentFilters.excludeCategoryIds = combinedExcludeCatIds.join(',');
   }
 
   currentFilters.page = page;
@@ -368,7 +410,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
     setSelectedIds([]);
     setLocalCategoryOverrides({});
     setPage(0);
-  }, [debouncedSearch, mobileFilter, mobileUpdatedToday, JSON.stringify(selectedCategoryIds), JSON.stringify(selectedTagIds), activeFilterId]);
+  }, [debouncedSearch, mobileFilter, mobileUpdatedToday, JSON.stringify(selectedCategoryIds), JSON.stringify(excludedCategoryIds), JSON.stringify(selectedTagIds), JSON.stringify(excludedTagIds), activeFilterId]);
 
   // Generate shareable link representing the current filter combination
   const getShareableLink = () => {
@@ -380,8 +422,12 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       if (mobileUpdatedToday) params.set('mobileUpdatedToday', 'true');
     }
     if (selectedTagIds.length > 0) params.set('tagIds', selectedTagIds.join(','));
+    if (excludedTagIds.length > 0) params.set('xtagIds', excludedTagIds.join(','));
     Object.entries(selectedCategoryIds).forEach(([grpId, vals]) => {
       if (vals && vals.length > 0) params.set(`cat_${grpId}`, vals.join(','));
+    });
+    Object.entries(excludedCategoryIds).forEach(([grpId, vals]) => {
+      if (vals && vals.length > 0) params.set(`xcat_${grpId}`, vals.join(','));
     });
     if (activeFilterId) params.set('viewId', activeFilterId);
     if (viewMode === 'bulk-mark') params.set('view', 'bulk-mark');
@@ -413,8 +459,12 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       if (mobileUpdatedToday) params.set('mobileUpdatedToday', 'true');
     }
     if (selectedTagIds.length > 0) params.set('tagIds', selectedTagIds.join(','));
+    if (excludedTagIds.length > 0) params.set('xtagIds', excludedTagIds.join(','));
     Object.entries(selectedCategoryIds).forEach(([grpId, vals]) => {
       if (vals && vals.length > 0) params.set(`cat_${grpId}`, vals.join(','));
+    });
+    Object.entries(excludedCategoryIds).forEach(([grpId, vals]) => {
+      if (vals && vals.length > 0) params.set(`xcat_${grpId}`, vals.join(','));
     });
     if (activeFilterId) params.set('viewId', activeFilterId);
     if (viewMode === 'bulk-mark') params.set('view', 'bulk-mark');
@@ -425,7 +475,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
     if (window.location.pathname + window.location.search !== newPath) {
       window.history.replaceState(null, '', newPath);
     }
-  }, [debouncedSearch, mobileFilter, mobileUpdatedToday, selectedTagIds, selectedCategoryIds, activeFilterId, routePath, recordType, viewMode]);
+  }, [debouncedSearch, mobileFilter, mobileUpdatedToday, selectedTagIds, excludedTagIds, selectedCategoryIds, excludedCategoryIds, activeFilterId, routePath, recordType, viewMode]);
 
   // Synchronize when URL searchParams changes from navigation (e.g. sidebar link clicked)
   useEffect(() => {
@@ -447,7 +497,11 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
         else if (matched.filters.hasMobileNo === false) setMobileFilter('no_mobile');
         else setMobileFilter('all');
         if (Array.isArray(matched.filters.tagIds)) setSelectedTagIds(matched.filters.tagIds);
+        if (Array.isArray(matched.filters.excludeTagIds)) setExcludedTagIds(matched.filters.excludeTagIds);
+        else setExcludedTagIds([]);
         if (matched.filters.categoryIds) setSelectedCategoryIds(normalizeCategoryMap(matched.filters.categoryIds));
+        if (matched.filters.excludeCategoryIds) setExcludedCategoryIds(normalizeCategoryMap(matched.filters.excludeCategoryIds));
+        else setExcludedCategoryIds({});
         setActiveFilterId(String(viewId));
         return;
       }
@@ -457,7 +511,9 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
     setDebouncedSearch(parsed.search);
     setMobileFilter(parsed.mobile);
     setSelectedTagIds(parsed.tagIds);
+    setExcludedTagIds(parsed.excludedTagIds);
     setSelectedCategoryIds(parsed.categories);
+    setExcludedCategoryIds(parsed.excludedCategories);
     setActiveFilterId(viewId);
   }, [searchParams.toString()]);
 
@@ -468,6 +524,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
     if (mobileFilter === 'has_mobile') parts.push('Has Mobile');
     if (mobileFilter === 'no_mobile') parts.push('No Mobile');
     if (selectedTagIds.length > 0) parts.push(`${selectedTagIds.length} tags`);
+    if (excludedTagIds.length > 0) parts.push(`-${excludedTagIds.length} tags`);
     const defaultName = parts.length > 0 ? parts.join(' + ') : `${title} View`;
     setSaveViewName(defaultName);
     setIsSaveModalOpen(true);
@@ -489,7 +546,9 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
         search: searchTerm.trim(),
         hasMobileNo: hasMobileNoVal,
         tagIds: selectedTagIds,
+        excludeTagIds: excludedTagIds,
         categoryIds: selectedCategoryIds,
+        excludeCategoryIds: excludedCategoryIds,
         recordType,
       }
     });
@@ -510,7 +569,9 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       setMobileFilter('all');
       setMobileUpdatedToday(false);
       setSelectedTagIds([]);
+      setExcludedTagIds([]);
       setSelectedCategoryIds({});
+      setExcludedCategoryIds({});
       return;
     }
 
@@ -524,17 +585,22 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
       else setMobileFilter('all');
       setMobileUpdatedToday(Boolean(f.mobileUpdatedToday));
       setSelectedTagIds(Array.isArray(f.tagIds) ? f.tagIds : []);
+      setExcludedTagIds(Array.isArray(f.excludeTagIds) ? f.excludeTagIds : []);
       setSelectedCategoryIds(normalizeCategoryMap(f.categoryIds));
+      setExcludedCategoryIds(normalizeCategoryMap(f.excludeCategoryIds));
     }
   };
 
-  const hasSelectedCategories = Object.values(selectedCategoryIds).some((arr) => arr.length > 0);
+  const hasSelectedCategories =
+    Object.values(selectedCategoryIds).some((arr) => arr.length > 0) ||
+    Object.values(excludedCategoryIds).some((arr) => arr.length > 0);
 
   const isAnyFilterActive = Boolean(
     searchTerm.trim() ||
     mobileFilter !== 'all' ||
     mobileUpdatedToday ||
     selectedTagIds.length > 0 ||
+    excludedTagIds.length > 0 ||
     hasSelectedCategories ||
     activeFilterId
   );
@@ -545,7 +611,9 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
     setMobileFilter('all');
     setMobileUpdatedToday(false);
     setSelectedTagIds([]);
+    setExcludedTagIds([]);
     setSelectedCategoryIds({});
+    setExcludedCategoryIds({});
     setActiveFilterId('');
     window.history.replaceState(null, '', `/${routePath}`);
   };
@@ -1507,14 +1575,26 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
           <button
             type="button"
             onClick={() => setIsTagDropdownOpen(!isTagDropdownOpen)}
-            className={`text-sm px-2.5 py-1.5 border rounded-md flex items-center gap-1.5 transition ${
-              selectedTagIds.length > 0
+            className={`text-sm px-2.5 py-1.5 border rounded-md flex items-center gap-1.5 transition cursor-pointer ${
+              selectedTagIds.length > 0 && excludedTagIds.length === 0
                 ? 'bg-blue-50 text-blue-700 border-blue-300 dark:bg-blue-900/30 dark:text-blue-300 dark:border-blue-700 font-medium'
+                : excludedTagIds.length > 0 && selectedTagIds.length === 0
+                ? 'bg-rose-50 text-rose-700 border-rose-300 dark:bg-rose-900/30 dark:text-rose-300 dark:border-rose-700 font-medium'
+                : selectedTagIds.length > 0 && excludedTagIds.length > 0
+                ? 'bg-blue-50 text-blue-800 border-blue-400 dark:bg-blue-900/30 dark:text-blue-200 dark:border-blue-600 font-medium'
                 : 'bg-white dark:bg-zinc-800 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-zinc-700 hover:bg-gray-50'
             }`}
           >
-            <TagIcon className="w-3.5 h-3.5 text-blue-500" />
-            <span>{selectedTagIds.length > 0 ? `Tags (${selectedTagIds.length})` : 'Filter by Tags'}</span>
+            <TagIcon className={`w-3.5 h-3.5 ${excludedTagIds.length > 0 && selectedTagIds.length === 0 ? 'text-rose-500' : 'text-blue-500'}`} />
+            <span>
+              {selectedTagIds.length === 0 && excludedTagIds.length === 0
+                ? 'Filter by Tags'
+                : selectedTagIds.length > 0 && excludedTagIds.length > 0
+                ? `Tags (${selectedTagIds.length}, ✕${excludedTagIds.length})`
+                : excludedTagIds.length > 0
+                ? `Tags (✕${excludedTagIds.length})`
+                : `Tags (${selectedTagIds.length})`}
+            </span>
             <ChevronDown className="w-3.5 h-3.5 opacity-60" />
           </button>
 
@@ -1524,13 +1604,13 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
               <div className="absolute left-0 top-full mt-1.5 w-64 bg-white dark:bg-zinc-800 border border-gray-200 dark:border-zinc-700 rounded-xl shadow-xl z-30 p-2.5 text-xs">
                 <div className="flex items-center justify-between pb-1.5 mb-1.5 border-b border-gray-100 dark:border-zinc-700">
                   <span className="font-semibold text-gray-800 dark:text-gray-200">Select Tags</span>
-                  {selectedTagIds.length > 0 && (
+                  {(selectedTagIds.length > 0 || excludedTagIds.length > 0) && (
                     <button
                       type="button"
                       onClick={clearAllTags}
-                      className="text-blue-600 hover:underline"
+                      className="text-blue-600 hover:underline cursor-pointer"
                     >
-                      Clear ({selectedTagIds.length})
+                      Clear ({selectedTagIds.length + excludedTagIds.length})
                     </button>
                   )}
                 </div>
@@ -1553,47 +1633,102 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                   ) : (
                     filteredAvailableTags.map(tag => {
                       const isSelected = selectedTagIds.includes(tag.id);
+                      const isExcluded = excludedTagIds.includes(tag.id);
                       return (
-                        <label
+                        <div
                           key={tag.id}
-                          className="flex items-center justify-between px-2 py-1.5 rounded hover:bg-gray-100 dark:hover:bg-zinc-700/60 cursor-pointer select-none"
+                          className={`flex items-center justify-between px-2 py-1.5 rounded transition select-none ${
+                            isSelected
+                              ? 'bg-blue-50 dark:bg-blue-950/40'
+                              : isExcluded
+                              ? 'bg-rose-50 dark:bg-rose-950/40'
+                              : 'hover:bg-gray-100 dark:hover:bg-zinc-700/60'
+                          }`}
                         >
-                          <span className="flex items-center gap-2 text-gray-700 dark:text-gray-200">
+                          <label className="flex-1 flex items-center gap-2 text-gray-700 dark:text-gray-200 cursor-pointer min-w-0">
                             <input
                               type="checkbox"
                               checked={isSelected}
                               onChange={() => toggleTag(tag.id)}
-                              className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5"
+                              className="rounded text-blue-600 focus:ring-blue-500 w-3.5 h-3.5 shrink-0"
                             />
-                            <span>#{tag.name}</span>
-                          </span>
-                        </label>
+                            <span className={`truncate ${isExcluded ? 'line-through text-rose-700 dark:text-rose-300' : ''}`}>
+                              #{tag.name}
+                            </span>
+                          </label>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              toggleExcludeTag(tag.id);
+                            }}
+                            className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 transition cursor-pointer ml-1.5 ${
+                              isExcluded
+                                ? 'bg-rose-600 border-rose-600 text-white'
+                                : 'border-gray-300 dark:border-zinc-600 text-gray-400 hover:text-rose-600 hover:border-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40'
+                            }`}
+                            title={isExcluded ? `Stop excluding #${tag.name}` : `Exclude #${tag.name} (all except this)`}
+                          >
+                            <X className="w-3 h-3" />
+                          </button>
+                        </div>
                       );
                     })
                   )}
+                </div>
+
+                <div className="pt-1.5 mt-1.5 border-t border-gray-100 dark:border-zinc-700 flex items-center justify-between text-[10px] text-gray-400 dark:text-gray-500">
+                  <span className="inline-flex items-center gap-1">
+                    <Check className="w-2.5 h-2.5 text-blue-500" /> Include
+                  </span>
+                  <span className="inline-flex items-center gap-1">
+                    <X className="w-2.5 h-2.5 text-rose-500" /> Exclude (all except)
+                  </span>
                 </div>
               </div>
             </>
           )}
         </div>
 
-        {/* Selected Tag Pills */}
-        {selectedTagIds.length > 0 && (
+        {/* Selected & Excluded Tag Pills */}
+        {(selectedTagIds.length > 0 || excludedTagIds.length > 0) && (
           <div className="flex items-center gap-1.5 flex-wrap">
             {selectedTagIds.map(id => {
               const tagObj = availableTags?.find(t => t.id === id);
               const name = tagObj?.name || id;
               return (
                 <span
-                  key={id}
+                  key={`inc-${id}`}
                   className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 border border-blue-200 dark:border-blue-800"
                 >
                   #{name}
                   <button
                     type="button"
                     onClick={() => toggleTag(id)}
-                    className="hover:text-blue-900 dark:hover:text-white"
+                    className="hover:text-blue-900 dark:hover:text-white cursor-pointer"
                     title="Remove tag filter"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              );
+            })}
+            {excludedTagIds.map(id => {
+              const tagObj = availableTags?.find(t => t.id === id);
+              const name = tagObj?.name || id;
+              return (
+                <span
+                  key={`exc-${id}`}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-rose-100 text-rose-800 dark:bg-rose-900/40 dark:text-rose-300 border border-rose-200 dark:border-rose-800"
+                  title={`Excluding #${name}`}
+                >
+                  <X className="w-3 h-3" />
+                  <span className="line-through">#{name}</span>
+                  <button
+                    type="button"
+                    onClick={() => toggleExcludeTag(id)}
+                    className="hover:text-rose-950 dark:hover:text-white cursor-pointer ml-0.5"
+                    title="Stop excluding tag"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1603,7 +1738,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
             <button
               type="button"
               onClick={clearAllTags}
-              className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 underline ml-1"
+              className="text-xs text-gray-500 hover:text-gray-700 dark:text-gray-400 dark:hover:text-gray-200 underline ml-1 cursor-pointer"
             >
               Clear all
             </button>
@@ -1611,7 +1746,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
         )}
 
         {/* Popular / Quick Tag Pills when none selected */}
-        {selectedTagIds.length === 0 && availableTags && availableTags.length > 0 && (
+        {selectedTagIds.length === 0 && excludedTagIds.length === 0 && availableTags && availableTags.length > 0 && (
           <div className="hidden sm:flex items-center gap-1.5 flex-wrap">
             <span className="text-xs text-gray-400">Quick:</span>
             {availableTags.slice(0, 5).map(tag => (
@@ -1619,7 +1754,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                 key={tag.id}
                 type="button"
                 onClick={() => toggleTag(tag.id)}
-                className="text-xs px-2.5 py-0.5 rounded-full bg-gray-100 hover:bg-blue-50 text-gray-600 hover:text-blue-700 dark:bg-zinc-800 dark:text-gray-300 dark:hover:bg-blue-900/30 dark:hover:text-blue-300 border border-gray-200 dark:border-zinc-700 transition"
+                className="text-xs px-2.5 py-0.5 rounded-full bg-gray-100 hover:bg-blue-50 text-gray-600 hover:text-blue-700 dark:bg-zinc-800 dark:text-gray-300 dark:hover:bg-blue-900/30 dark:hover:text-blue-300 border border-gray-200 dark:border-zinc-700 transition cursor-pointer"
               >
                 #{tag.name}
               </button>
@@ -1635,8 +1770,12 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
             groupName={group.name}
             options={group.values || []}
             selectedValues={selectedCategoryIds[group.id] || []}
+            excludedValues={excludedCategoryIds[group.id] || []}
             onChange={(nextValues) =>
               setSelectedCategoryIds(prev => ({ ...prev, [group.id]: nextValues }))
+            }
+            onExcludedChange={(nextExcluded) =>
+              setExcludedCategoryIds(prev => ({ ...prev, [group.id]: nextExcluded }))
             }
           />
         ))}
@@ -1652,7 +1791,7 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                 <> of <strong className="text-gray-900 dark:text-gray-100">{data.totalElements}</strong></>
               )} {title.toLowerCase()}
             </span>
-            {(Boolean(debouncedSearch) || mobileFilter !== 'all' || selectedTagIds.length > 0 || hasSelectedCategories) && (
+            {(Boolean(debouncedSearch) || mobileFilter !== 'all' || selectedTagIds.length > 0 || excludedTagIds.length > 0 || hasSelectedCategories) && (
               <span className="text-blue-600 dark:text-blue-400 font-medium">
                 (filtered)
               </span>
@@ -2043,12 +2182,17 @@ export default function LeadsList({ recordType = 'LEAD' }: { recordType?: 'LEAD'
                       {selectedTagIds.length} tag(s)
                     </span>
                   )}
+                  {excludedTagIds.length > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-rose-100 dark:bg-rose-900/40 text-rose-800 dark:text-rose-300 text-[11px]">
+                      Excluding {excludedTagIds.length} tag(s)
+                    </span>
+                  )}
                   {hasSelectedCategories && (
                     <span className="px-2 py-0.5 rounded bg-amber-100 dark:bg-amber-900/40 text-amber-800 dark:text-amber-300 text-[11px]">
                       Categories applied
                     </span>
                   )}
-                  {!searchTerm && mobileFilter === 'all' && selectedTagIds.length === 0 && !hasSelectedCategories && (
+                  {!searchTerm && mobileFilter === 'all' && selectedTagIds.length === 0 && excludedTagIds.length === 0 && !hasSelectedCategories && (
                     <span className="text-gray-400 italic">All {title.toLowerCase()} (unfiltered)</span>
                   )}
                 </div>

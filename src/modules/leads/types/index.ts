@@ -97,8 +97,10 @@ export interface SavedFilter {
     search?: string;
     hasMobileNo?: boolean;
     mobileUpdatedToday?: boolean;
-    categoryIds?: Record<string, string>;
+    categoryIds?: Record<string, string | string[]>;
+    excludeCategoryIds?: Record<string, string | string[]>;
     tagIds?: number[];
+    excludeTagIds?: number[];
   };
   createdAt?: string;
 }
